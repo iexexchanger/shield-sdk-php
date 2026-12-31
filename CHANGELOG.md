@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 · 2026-12-31
+
+- Update the copyright year to 2027 in the MIT license and README.
+
 ## 1.0.1 · 2026-12-31
 
 - Install the SDK directly from [Packagist](https://packagist.org/packages/iexexchanger/shield-sdk-php).
