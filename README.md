@@ -1,4 +1,4 @@
-# Shield
+# iEX Shield for PHP
 
 Shield helps protect your site from fake signups, spam orders, and email abuse.
 
