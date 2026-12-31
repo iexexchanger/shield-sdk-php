@@ -1,0 +1,36 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use IEXExchanger\Shield\Shield;
+
+require $GLOBALS['_composer_autoload_path'] ?? __DIR__.'/../vendor/autoload.php';
+
+/*
+ * Read one byte beyond the 16 KiB limit so an oversized document cannot be
+ * mistaken for a complete snapshot. Read from stdin only to keep project
+ * details out of command history and process arguments.
+ */
+try {
+    $input = stream_get_contents(STDIN, 16385);
+    if ($argc !== 1
+        || !is_string($input)
+        || strlen($input) > 16384
+        || !is_array(json_decode($input, false, 32)?->routes ?? null)) {
+        throw new InvalidArgumentException();
+    }
+
+    /*
+     * Distinguish a valid report requiring operator attention from invalid
+     * input. Only the former can safely include a structured diagnostic.
+     */
+    $local = Shield::local();
+    $snapshot = $local->integration->decode($input);
+    $report = $local->diagnostics->inspect($snapshot ?? []);
+    echo json_encode($report, JSON_THROW_ON_ERROR).PHP_EOL;
+    exit($report['status'] === 'consistent' ? 0 : 1);
+} catch (InvalidArgumentException|JsonException) {
+    fwrite(STDERR, "invalid_site_diagnostics\n");
+    exit(2);
+}
