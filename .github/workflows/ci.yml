@@ -25,4 +25,9 @@ jobs:
       - run: composer analyse
       - run: composer lint
       - run: composer audit --locked
-      - run: composer archive --format=zip --dir="$RUNNER_TEMP"
+      - name: Check the distribution license and offline example
+        run: |
+          composer archive --format=zip --dir="$RUNNER_TEMP" --file=shield
+          unzip -p "$RUNNER_TEMP/shield.zip" LICENSE | cmp LICENSE -
+          sed -n '/^```php$/,/^```$/p' docs/installation.md | sed '1d;$d' > check.php
+          php check.php

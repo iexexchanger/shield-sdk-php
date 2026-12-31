@@ -3,14 +3,17 @@
     "description": "Connect your site to Shield to detect fake signups, spam orders, and email abuse.",
     "type": "library",
     "homepage": "https://github.com/iexexchanger/shield-sdk-php",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.5",
+        "php-64bit": "*",
+        "ext-ctype": "*",
+        "ext-curl": "*",
+        "ext-filter": "*",
         "ext-intl": "*",
         "guzzlehttp/guzzle": "^8.9.1",
         "guzzlehttp/psr7": "^3.8",
-        "psr/http-message": "^2.0",
-        "ext-curl": "*"
+        "psr/http-message": "^2.0"
     },
     "bin": [
         "bin/shield-check"
@@ -18,21 +21,19 @@
     "archive": {
         "exclude": [
             "/*",
-            "/.gitignore",
-            "/.gitattributes",
-            "/.github/",
+            "/.*",
             "!/composer.json",
+            "!/LICENSE",
             "!/README.md",
             "!/CHANGELOG.md",
-            "!/bin/",
-            "!/src/",
-            "!/examples/",
-            "!/docs/",
-            "**/.DS_Store",
-            "**/.env*",
-            "**/*.key",
-            "**/*.pem",
-            "**/AGENTS.md"
+            "!/bin/shield-check",
+            "!/src/*.php",
+            "!/src/**/*.php",
+            "!/examples/README.md",
+            "!/examples/*.php",
+            "!/docs/*.md",
+            "**/AGENTS.md",
+            "**/.env*"
         ]
     },
     "autoload": {
