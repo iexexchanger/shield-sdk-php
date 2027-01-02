@@ -153,7 +153,17 @@ final class AnalysisTest extends TestCase
         self::assertNull($handler->getLastRequest());
         self::assertSame($usage['snapshot'], $reports->usage($usage['query']));
 
-        foreach ($usage['invalid_snapshots'] as $change) {
+        $project = ['balance' => $usage['project_balance']] + $usage['snapshot'];
+        $handler->append(new Response(200, $headers, json_encode($project, JSON_THROW_ON_ERROR)));
+        self::assertSame($project, $reports->usage($usage['query']));
+
+        $invalid = $usage['invalid_snapshots'];
+
+        foreach ($usage['invalid_periods'] as $period) {
+            $invalid[] = ['balance' => array_replace_recursive($usage['project_balance'], $period)];
+        }
+
+        foreach ($invalid as $change) {
             $handler->append(new Response(200, $headers, json_encode($change + $usage['snapshot'], JSON_THROW_ON_ERROR)));
 
             try {
