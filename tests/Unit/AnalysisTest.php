@@ -196,4 +196,90 @@ final class AnalysisTest extends TestCase
         self::assertSame($requests[0], $requests[1]);
         self::assertSame($fixture['request'], json_decode($requests[1][1], true, flags: JSON_THROW_ON_ERROR));
     }
+
+    /** Один пакет проверяется целиком до начала любого сетевого обмена. */
+    public function testInvalidBatchNeverLeavesProcess(): void
+    {
+        $handler = new MockHandler([]);
+        $client = $this->client($handler);
+        $row = $this->fixture()['request'];
+
+        foreach ([[], [$row, []], array_fill(0, 33, $row), [['domain' => 'other.example'] + $row]] as $invalid) {
+            try {
+                $client->checks->batch($invalid, 'many');
+                self::fail('Неверный пакет принят');
+            } catch (ShieldException $failure) {
+                self::assertSame('invalid_payload', $failure->getMessage());
+            }
+        }
+        self::assertNull($handler->getLastRequest());
+    }
+
+    /** Персональный язык запроса сохраняется и при ошибке подтверждения пакета. */
+    public function testBatchAcknowledgementAndLocale(): void
+    {
+        $fixture = $this->fixture();
+        $headers = ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'];
+        $job = ['job_id' => 'job_'.str_repeat('a', 32), 'count' => 1];
+        $handler = new MockHandler([
+            new Response(202, $headers, json_encode($job + ['language' => 'ru'], JSON_THROW_ON_ERROR)),
+            new Response(200, $headers, json_encode(['language' => 'en', 'reports' => [$fixture['report']]], JSON_THROW_ON_ERROR)),
+            new Response(202, $headers, json_encode(['language' => 'ru', 'count' => 2] + $job, JSON_THROW_ON_ERROR)),
+        ]);
+        $client = $this->client($handler);
+        self::assertSame($job, $client->checks->submitBatch([$fixture['request']], 'many', 'ru'));
+        self::assertSame(7, $client->checks->batch([$fixture['request']], 'many')[0]->percent);
+
+        try {
+            $client->checks->submitBatch([$fixture['request']], 'many', 'ru');
+            self::fail('Подтверждение чужого размера принято');
+        } catch (ShieldException $failure) {
+            self::assertSame('invalid_response', $failure->getMessage());
+            self::assertSame('ru', $failure->language);
+        }
+    }
+
+    /** Источник читается до границы текущего пакета и не затрагивает сеть. */
+    public function testImportBackpressure(): void
+    {
+        $fixture = $this->fixture();
+        $reads = 0;
+        $source = static function () use (&$reads, $fixture): \Generator {
+            for ($index = 0; $index < 3; $index++) {
+                $reads++;
+                yield $fixture['request'];
+            }
+        };
+        $checks = $this->client(new MockHandler([]))->checks;
+        $stream = $checks->batches($source(), 'customers', 2);
+        self::assertSame('stream_customers_0', $stream->current()['key']);
+        self::assertCount(2, $stream->current()['items']);
+        self::assertSame(2, $reads);
+        $stream->next();
+        self::assertSame('stream_customers_1', $stream->current()['key']);
+        self::assertCount(1, $stream->current()['items']);
+        $stream->next();
+        self::assertFalse($stream->valid());
+        $this->expectException(ShieldException::class);
+        $checks->batches($source(), 'customers', 33)->current();
+    }
+
+    /** Некорректный идентификатор и пустая строка не порождают пригодный к отправке пакет. */
+    public function testImportValidation(): void
+    {
+        $checks = $this->client(new MockHandler([]))->checks;
+        self::assertFalse($checks->batches([], 'empty')->valid());
+
+        foreach (['', '_hidden', str_repeat('a', 53), "id\n"] as $invalid) {
+            try {
+                $checks->batches([], $invalid)->current();
+                self::fail('Принят неверный идентификатор импорта');
+            } catch (ShieldException $failure) {
+                self::assertSame('invalid_payload', $failure->getMessage());
+            }
+        }
+
+        $this->expectException(ShieldException::class);
+        $checks->batches([[]], 'customers')->current();
+    }
 }

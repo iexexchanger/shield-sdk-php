@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace IEXExchanger\Shield\Modules\Checks;
 
+use Generator;
 use IEXExchanger\Shield\Core\Configuration\Settings;
 use IEXExchanger\Shield\Core\Http\Deadline;
 use IEXExchanger\Shield\Core\Http\DeliveryPipeline;
@@ -62,6 +63,133 @@ final readonly class Checks
     public function assess(#[SensitiveParameter] array $input, ?string $key = null, ?string $language = null): Assessment
     {
         return $this->submit(Operation::Assess, $input, $key, $language);
+    }
+
+    /**
+     * Читает источник по одному пакету без сетевых вызовов. Для повтора
+     * сохраните идентификатор импорта, порядок строк и размер пакета.
+     *
+     * @param iterable<array<string,mixed>> $source Документы для assess.
+     * @param string $importId Уникальный идентификатор неизменяемого набора.
+     * @param int $size Максимум строк в пакете, от 1 до 32.
+     *
+     * @return Generator<int,array{key:string,items:list<array<string,mixed>>}>
+     *
+     * @throws ShieldException При неверных параметрах или некорректной строке.
+     */
+    public function batches(#[SensitiveParameter] iterable $source, string $importId, int $size = 8): Generator
+    {
+        if ($size < 1 || $size > 32 || !preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,51}$/D', $importId)) {
+            throw new ShieldException('invalid_payload', language: $this->settings->defaultLanguage);
+        }
+
+        $prefix = 'stream_'.$importId.'_';
+        $index = 0;
+        $items = [];
+
+        foreach ($source as $row) {
+            if (!is_array($row) || !Input::valid($row)) {
+                throw new ShieldException('invalid_payload', language: $this->settings->defaultLanguage);
+            }
+            $items[] = $row;
+            if (count($items) === $size) {
+                yield ['key' => $prefix.$index++, 'items' => $items];
+                $items = [];
+            }
+        }
+
+        if ($items !== []) {
+            yield ['key' => $prefix.$index, 'items' => $items];
+        }
+    }
+
+    /**
+     * Получает оплаченные строки в исходном порядке. После прерванной
+     * обработки сохраняйте массив и ключ до подтверждения всех ответов.
+     *
+     * @param list<array<string,mixed>> $items От 1 до 32 независимых проверок.
+     * @param string $key Постоянный ключ одного пакета для отправки и получения.
+     * @param string|null $language Язык пояснений этого запроса.
+     *
+     * @return list<Assessment>
+     */
+    public function batch(#[SensitiveParameter] array $items, string $key, ?string $language = null): array
+    {
+        $lang = $this->settings->resolveLanguage($language);
+        [$body, $sent, $deadline] = $this->packet(Operation::AssessBatch, $items, $key, $lang);
+        $reports = $body['reports'] ?? null;
+        if (count($body) !== 2 || !is_array($reports) || !array_is_list($reports) || count($reports) !== count($sent)) {
+            throw new ShieldException('invalid_response', language: $lang);
+        }
+        $result = [];
+        $seen = [];
+
+        foreach ($reports as $index => $report) {
+            if (!is_array($report) || !is_string($report['assessment_id'] ?? null) || isset($seen[$report['assessment_id']])) {
+                throw new ShieldException('invalid_response', language: $lang);
+            }
+            $seen[$report['assessment_id']] = true;
+            $result[] = Assessment::parse($report, $sent[$index], $lang);
+        }
+        $deadline->ensureOpen();
+
+        return $result;
+    }
+
+    /**
+     * Отправляет пакет на фоновую обработку. Для получения итогов
+     * вызовите batch с теми же данными и тем же ключом идемпотентности.
+     *
+     * @param list<array<string,mixed>> $items От 1 до 32 независимых проверок.
+     * @param string $key Постоянный ключ одного пакета для отправки и получения.
+     * @param string|null $language Язык пояснений этого запроса.
+     *
+     * @return array{job_id:string,count:int}
+     */
+    public function submitBatch(#[SensitiveParameter] array $items, string $key, ?string $language = null): array
+    {
+        $lang = $this->settings->resolveLanguage($language);
+        [$body, $sent, $deadline] = $this->packet(Operation::AssessAsync, $items, $key, $lang);
+        if (count($body) !== 3 || ($body['count'] ?? null) !== count($sent) || !is_string($body['job_id'] ?? null) || !preg_match('/^job_[a-f0-9]{32}$/D', $body['job_id'])) {
+            throw new ShieldException('invalid_response', language: $lang);
+        }
+        $deadline->ensureOpen();
+
+        return ['job_id' => $body['job_id'], 'count' => count($sent)];
+    }
+
+    /**
+     * До сетевого вызова проверяет каждую строку и привязывает её к домену.
+     *
+     * @param array<mixed> $items
+     *
+     * @return array{array<string,mixed>,list<array<string,mixed>>,Deadline}
+     */
+    private function packet(Operation $operation, #[SensitiveParameter] array $items, string $key, string $lang): array
+    {
+        if (!array_is_list($items) || $items === [] || count($items) > 32) {
+            throw new ShieldException('invalid_payload', language: $lang);
+        }
+        $rows = [];
+
+        foreach ($items as $row) {
+            if (!is_array($row) || !Input::valid($row)) {
+                throw new ShieldException('invalid_payload', language: $lang);
+            }
+            if ($this->settings->domain !== null) {
+                $row['domain'] = $this->settings->domain;
+            }
+            $rows[] = $row;
+        }
+        $request = new Request($operation, ['items' => $rows], $key, $lang);
+        $deadline = new Deadline($this->settings->deadlineMs, $this->settings->maxRetries, $lang);
+
+        $body = $this->delivery->deliver($request, $deadline);
+        if (($body['language'] ?? null) !== $lang) {
+            throw new ShieldException('invalid_response', language: $lang);
+        }
+
+        return [$body, $rows, $deadline];
     }
 
     /**

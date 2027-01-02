@@ -13,6 +13,8 @@ Each check returns a risk report. The site decides how to use the findings.
 | `$shield->checks->assess($form, $key)` | `/v1/assess` | 200 | `assess` |
 | `$shield->checks->email($emailFeatures, $key)` | `/v1/email/check` | 200 | `email` |
 | `$shield->checks->ip($ip, $key)` | `/v1/ip/check` | 200 | `ip` |
+| `$shield->checks->batch($items, $key)` | `/v1/assess/batch` | 200 | `assess` |
+| `$shield->checks->submitBatch($items, $key)` | `/v1/assess/async` | 202 | `assess` |
 
 ## Reports
 

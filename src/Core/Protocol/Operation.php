@@ -16,6 +16,8 @@ enum Operation: string
     case EmailCheck = 'email/check';
     case IPCheck = 'ip/check';
     case ReportsUsage = 'reports/usage';
+    case AssessBatch = 'assess/batch';
+    case AssessAsync = 'assess/async';
 
     /**
      * A report's relative name selects the query and snapshot validators.
@@ -41,6 +43,8 @@ enum Operation: string
             self::EmailCheck => 200,
             self::IPCheck => 200,
             self::ReportsUsage => 200,
+            self::AssessBatch => 200,
+            self::AssessAsync => 202,
         };
     }
 }
