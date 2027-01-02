@@ -4,46 +4,127 @@ declare(strict_types=1);
 
 namespace IEXExchanger\Shield\Modules\Checks;
 
-use IEXExchanger\Shield\Modules\Checks\Result\AssessmentContext;
-use IEXExchanger\Shield\Modules\Checks\Result\AssessmentEvidence;
-use IEXExchanger\Shield\Modules\Checks\Result\Explanation;
-use IEXExchanger\Shield\Modules\Checks\Result\RiskProfile;
-use IEXExchanger\Shield\Modules\Checks\Result\Verdict;
+use IEXExchanger\Shield\Core\Validation\Fields;
+use IEXExchanger\Shield\ShieldException;
+use JsonSerializable;
 
-/**
- * Result of screening one step of a registration, order or mail delivery.
- *
- * Use the verdict at commit time. Keep the ID with the application record
- * to report its outcome later. Risk and evidence explain the decision and
- * never grant permission to bypass it.
- *
- * @see Checks::screen()
- * @see Checks::assess()
- * @see Verdict::permits()
- */
-final readonly class Assessment
+/** Неизменяемый отчёт одной проверки с фактической шкалой и источниками весов. */
+final readonly class Assessment implements JsonSerializable
 {
+    private const array SOURCES = ['system', 'project', 'request'];
+
     /**
-     * Assemble a decision from values already matched to the submitted step.
-     * Required fields have no fallbacks. An incomplete response cannot become
-     * an assessment through a default ID, language or decision.
+     * Создаёт представление только после сверки измерений и метаданных.
      *
-     * @param string $id Server identifier used by events and detail reports.
-     * @param AssessmentContext $context Operation and policy evaluated by Shield.
-     * @param Verdict $verdict Time-limited instruction for this operation.
-     * @param RiskProfile $risk Measured risk or an explicitly unassessed state.
-     * @param Explanation $explanation Localized message and stable reason codes.
-     * @param AssessmentEvidence $evidence Observations behind the decision.
-     *
-     * @internal Applications obtain this record from the checks module.
+     * @param array<string,mixed> $document Проверенный полный документ для журнала.
+     * @param list<int> $thresholds Нижние границы уровней.
+     * @param list<array<string,mixed>> $checks Подробные наблюдения.
      */
-    public function __construct(
-        public string $id,
-        public AssessmentContext $context,
-        public Verdict $verdict,
-        public RiskProfile $risk,
-        public Explanation $explanation,
-        public AssessmentEvidence $evidence,
-    ) {
+    private function __construct(private array $document, public string $id, public ?int $score, public ?string $band, public string $status, public ?string $label, public array $thresholds, public array $checks)
+    {
+    }
+
+    /**
+     * Сопоставляет необязательные отметки и индивидуальные пороги с запросом,
+     * проверяет шкалу и не допускает интерпретацию отсутствующих данных как нуля.
+     *
+     * @param array<string,mixed> $body Полученный документ.
+     * @param array<string,mixed> $sent Точные поля переданного запроса.
+     *
+     * @throws ShieldException При несогласованных данных.
+     */
+    public static function parse(array $body, array $sent, string $language): self
+    {
+        $invalid = new ShieldException('invalid_response', language: $language);
+        $source = $body['thresholds_source'] ?? null;
+        $settings = $sent['risk_settings'] ?? [];
+        $thresholds = $body['thresholds'] ?? null;
+        $id = $body['assessment_id'] ?? null;
+        $checks = $body['checks'] ?? null;
+        if (!is_string($id) || !preg_match('/^as_[0-9a-f]{32}$/D', $id)
+            || Fields::instant($body['evaluated_at'] ?? null) === null
+            || ($body['language'] ?? null) !== $language
+            || array_key_exists('label', $body) !== isset($sent['label'])
+            || array_key_exists('marks', $body) !== isset($sent['marks'])
+            || ($body['label'] ?? null) !== ($sent['label'] ?? null)
+            || ($body['marks'] ?? null) !== ($sent['marks'] ?? null)
+            || !is_array($settings) || !is_array($thresholds) || !Input::thresholds($thresholds)
+            || !in_array($source, self::SOURCES, true)
+            || ($source === 'request') !== isset($settings['thresholds'])
+            || ($source === 'request' && $thresholds !== $settings['thresholds'])
+            || ($body['scale_version'] ?? null) !== ($source === 'system' ? 'bands-1' : 'custom-1')
+            || !Fields::validText($body['rules_version'] ?? null)
+            || !in_array($body['confidence'] ?? null, ['low', 'medium', 'high'], true)
+            || !Fields::validList($body['categories'] ?? null, Fields::validText(...))
+            || count(array_unique($body['categories'])) !== count($body['categories'])
+            || !is_array($checks) || !array_is_list($checks) || $checks === []
+            || array_diff(array_keys($body), AnalysisFields::REPORT_FIELDS) !== []
+            || array_diff(['risk', 'risk_score', 'risk_band', 'assessment_status'], array_keys($body)) !== []) {
+            throw $invalid;
+        }
+        $measured = false;
+        $incomplete = false;
+        $total = 0;
+        $seen = [];
+        $reasons = [];
+
+        foreach ($checks as $check) {
+            if (!is_array($check) || !Fields::validText($check['id'] ?? null) || isset($seen[$check['id']]) || array_diff(array_keys($check), AnalysisFields::CHECK_FIELDS) !== []
+                || !in_array($check['status'] ?? null, ['passed', 'matched', 'unavailable', 'missing', 'not_applicable'], true)
+                || !Fields::validText($check['source'] ?? null) || !Fields::validText($check['message'] ?? null) || !Fields::validText($check['reason'] ?? null)
+                || (array_key_exists('value', $check) && !Fields::validCounter($check['value']))
+                || !Fields::optional($check, ['window_seconds'], static fn (mixed $seconds): bool => Fields::inRange($seconds, 1, 86400))
+                || !Fields::optional($check, ['source_updated_at'], static fn (mixed $time): bool => Fields::instant($time) !== null)
+                || !Fields::optional($check, ['source_version', 'suggested_domain'], Fields::validText(...))
+                || !Fields::inRange($check['threshold'] ?? null, 1, 1_000_000) || !Fields::inRange($check['weight'] ?? null, 0, 100)
+                || !in_array($check['points'] ?? null, [0, $check['weight']], true) || !in_array($check['weight_source'] ?? null, self::SOURCES, true)
+                || ($check['status'] !== 'matched' && $check['points'] !== 0)) {
+                throw $invalid;
+            }
+            $observed = in_array($check['status'], ['passed', 'matched'], true);
+            if ($observed !== isset($check['value'])) {
+                throw $invalid;
+            }
+            $measured = $measured || ($observed && ($check['source'] !== 'history' || $check['value'] !== 0));
+            $incomplete = $incomplete || in_array($check['status'], ['missing', 'unavailable'], true);
+            $total += $check['points'];
+            $seen[$check['id']] = true;
+            if ($check['status'] === 'matched') {
+                $reasons[] = $check['id'];
+            }
+            $override = $settings['weights'][strtolower($check['id'])] ?? null;
+            if (($override !== null) !== ($check['weight_source'] === 'request') || ($override !== null && $override !== $check['weight'])) {
+                throw $invalid;
+            }
+        }
+        if (($body['reasons'] ?? null) !== $reasons) {
+            throw $invalid;
+        }
+        $parts = $body['risk'];
+        $score = $body['risk_score'];
+        $band = $body['risk_band'];
+        $status = $body['assessment_status'];
+        if (!$measured) {
+            if ($status !== 'not_assessed' || $score !== null || $band !== null || $parts !== null) {
+                throw $invalid;
+            }
+        } elseif ($status !== ($incomplete ? 'partial' : 'complete') || !is_int($score) || !is_string($band) || !is_array($parts) || count($parts) !== 4
+            || array_diff(['email', 'network', 'behavior', 'history'], array_keys($parts)) !== []
+            || !array_all($parts, static fn (mixed $part): bool => Fields::inRange($part, 0, 100))
+            || $total !== array_sum($parts) || $score !== min(100, $total) || $band !== 'R'.count(array_filter($thresholds, static fn (int $start): bool => $score >= $start))) {
+            throw $invalid;
+        }
+
+        return new self($body, $id, $score, $band, $status, $body['label'] ?? null, $thresholds, $checks);
+    }
+
+    /**
+     * Возвращает полный отчёт, включая метки, категории, детализацию баллов и версии.
+     *
+     * @return array<string,mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->document;
     }
 }

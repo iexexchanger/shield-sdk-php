@@ -142,72 +142,11 @@ final class JsonDocument
      */
     private static function validCollections(\stdClass $object): bool
     {
-        $collections = [
-            'reason_codes',
-            'checks',
-            'reason_messages',
-            'campaign_messages',
-            'network_evidence',
-            'mail_evidence',
-            'missing_signals',
-            'campaign_reasons',
-            'categories',
-            'items',
-            'methods',
-            'criteria',
-            'timeline',
-            'related_steps',
-            'evidence',
-            'paused_providers',
-        ];
-
-        /*
-         * The catalog describes the ordered risk scale. In a summary the same field
-         * holds counts keyed by band, so only the catalog requires an array here.
-         */
-        if (property_exists($object, 'methods')) {
-            $collections[] = 'risk_bands';
-        }
+        $collections = ['checks', 'categories', 'reasons', 'marks', 'thresholds', 'items'];
 
         foreach ($collections as $name) {
             if (property_exists($object, $name) && !is_array($object->{$name})) {
                 return false;
-            }
-        }
-
-        if (property_exists($object, 'data_quality')) {
-            $quality = $object->data_quality;
-            if (!$quality instanceof \stdClass) {
-                return false;
-            }
-
-            foreach (['missing', 'unavailable', 'stale'] as $name) {
-                if (property_exists($quality, $name) && !is_array($quality->{$name})) {
-                    return false;
-                }
-            }
-        }
-
-        if (property_exists($object, 'infrastructure')) {
-            $details = $object->infrastructure;
-
-            if (
-                !$details instanceof \stdClass
-                || (property_exists($details, 'rules') && !is_array($details->rules))
-            ) {
-                return false;
-            }
-        }
-
-        if (property_exists($object, 'rule_trace')) {
-            if (!$object->rule_trace instanceof \stdClass) {
-                return false;
-            }
-
-            foreach (['entries', 'counted', 'excluded'] as $name) {
-                if (!is_array($object->rule_trace->{$name} ?? null)) {
-                    return false;
-                }
             }
         }
 

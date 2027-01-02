@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace IEXExchanger\Shield\Tests;
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Response;
+use IEXExchanger\Shield\Modules\Checks\Input;
+use IEXExchanger\Shield\Shield;
+use IEXExchanger\Shield\ShieldException;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
+
+/**
+ * Сверяет клиент с примером от настоящего движка. Запросы замыкаются
+ * на локальный обработчик без сети и действующих реквизитов.
+ */
+final class AnalysisTest extends TestCase
+{
+    /** Загружает общий для двух SDK запрос и отчёт. */
+    private function fixture(): array
+    {
+        return json_decode(file_get_contents(__DIR__.'/../fixtures/sdk/analysis-contract.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** Использует только тестовое подключение с подготовленным ответом. */
+    private function client(MockHandler $handler, int $maxRetries = 0): Shield
+    {
+        return Shield::connect(str_repeat('x', 40), 'https://shield.example/s/'.str_repeat('f', 64), environment: 'test', maxRetries: $maxRetries, http: new Client(['handler' => $handler]));
+    }
+
+    /** Проверяет точный состав запроса, шкалу из ответа и нулевой вес. */
+    public function testAnalysis(): void
+    {
+        $fixture = $this->fixture();
+        $handler = new MockHandler([new Response(200, ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'], json_encode($fixture['report'], JSON_THROW_ON_ERROR))]);
+        $report = $this->client($handler)->checks->assess($fixture['request']);
+        self::assertSame($fixture['request'], json_decode((string) $handler->getLastRequest()->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame($fixture['report'], $report->jsonSerialize());
+        self::assertSame('R6', $report->band);
+        self::assertTrue(Input::valid(['behavior' => ['automated' => false], 'risk_settings' => ['weights' => ['vpn' => 0]]]));
+    }
+
+    /** Отклоняет пустые документы, неоднозначные границы и посторонние поля. */
+    public function testInvalidInput(): void
+    {
+        $request = $this->fixture()['request'];
+        self::assertFalse(Input::valid([]));
+        self::assertFalse(Input::valid(['label' => 'example']));
+
+        foreach ([['action' => 'signup'], ['marks' => ['x', 'x']], ['risk_settings' => ['weights' => ['x' => 0]]], ['risk_settings' => ['thresholds' => [1, 1, 2, 3, 4, 5]]]] as $change) {
+            self::assertFalse(Input::valid($change + $request));
+        }
+    }
+
+    /** Успешный HTTP-статус сам по себе не подтверждает содержание квитанции. */
+    public function testInconsistentReport(): void
+    {
+        $fixture = $this->fixture();
+
+        $invalid = [
+            ['label' => 'wrong'],
+            ['decision' => 'allow'],
+            ['applied_decision' => 'allow'],
+            ['checks' => [['action' => 'send'] + $fixture['report']['checks'][0]]],
+            ['risk_band' => 'R0'],
+            ['risk_score' => 8],
+            ['risk_score' => 9, 'risk' => ['behavior' => 9] + $fixture['report']['risk']],
+            ['assessment_status' => 'not_assessed', 'risk' => null, 'risk_band' => null, 'risk_score' => null],
+            ['assessment_status' => 'partial'],
+            ['marks' => []],
+            ['reasons' => []],
+            [],
+        ];
+
+        foreach ($invalid as $change) {
+            $body = json_encode($change + $fixture['report'], JSON_THROW_ON_ERROR);
+            $handler = new MockHandler([new Response(200, ['X-Shield-Contract' => $change === [] ? '9.9' : '1.0', 'Content-Type' => 'application/json'], $body)]);
+
+            try {
+                $this->client($handler)->checks->assess($fixture['request']);
+                self::fail('Клиент принял несогласованный ответ');
+            } catch (ShieldException $error) {
+                self::assertSame('invalid_response', $error->getMessage());
+            }
+        }
+    }
+
+    /** Проверяет отказы до отправки и обработку некорректных снимков при HTTP 200. */
+    public function testUsage(): void
+    {
+        $usage = json_decode(file_get_contents(__DIR__.'/../fixtures/sdk/usage-contract.json'), true, flags: JSON_THROW_ON_ERROR);
+        $headers = ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'];
+        $handler = new MockHandler([new Response(200, $headers, json_encode($usage['snapshot'], JSON_THROW_ON_ERROR))]);
+        $reports = $this->client($handler)->reports;
+
+        foreach ($usage['invalid_queries'] as $change) {
+            try {
+                $reports->usage($change + $usage['query']);
+                self::fail('Клиент отправил некорректный интервал');
+            } catch (ShieldException $error) {
+                self::assertSame('invalid_payload', $error->getMessage());
+            }
+        }
+        self::assertNull($handler->getLastRequest());
+        self::assertSame($usage['snapshot'], $reports->usage($usage['query']));
+
+        foreach ($usage['invalid_snapshots'] as $change) {
+            $handler->append(new Response(200, $headers, json_encode($change + $usage['snapshot'], JSON_THROW_ON_ERROR)));
+
+            try {
+                $reports->usage($usage['query']);
+                self::fail('Клиент принял некорректный снимок расхода');
+            } catch (ShieldException $error) {
+                self::assertSame('invalid_response', $error->getMessage());
+            }
+        }
+    }
+
+    /** Временная недоступность не должна создавать новое платное измерение. */
+    public function testRetryKeepsTheSameKeyAndBody(): void
+    {
+        $fixture = $this->fixture();
+        $requests = [];
+        $respond = static function (RequestInterface $request) use (&$requests, $fixture): Response {
+            $requests[] = [$request->getHeaderLine('Idempotency-Key'), (string) $request->getBody()];
+            if (count($requests) === 1) {
+                return new Response(503, [], '{"retryable":true}');
+            }
+
+            return new Response(200, ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'], json_encode($fixture['report'], JSON_THROW_ON_ERROR));
+        };
+        $client = $this->client(new MockHandler([$respond, $respond]), 1);
+        $report = $client->checks->assess($fixture['request'], 'same-request');
+        self::assertSame(7, $report->score);
+        self::assertCount(2, $requests);
+        self::assertSame('same-request', $requests[0][0]);
+        self::assertSame($requests[0], $requests[1]);
+        self::assertSame($fixture['request'], json_decode($requests[1][1], true, flags: JSON_THROW_ON_ERROR));
+    }
+}

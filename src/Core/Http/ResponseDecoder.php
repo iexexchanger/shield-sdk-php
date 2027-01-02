@@ -53,7 +53,7 @@ final readonly class ResponseDecoder
             $status = $response->getStatusCode();
             $hint = $status === $expected ? '' : $response->getHeaderLine('Retry-After');
             $valid = $status !== $expected || (
-                $response->getHeaderLine('X-Shield-Contract') === '2.0'
+                $response->getHeaderLine('X-Shield-Contract') === '1.0'
                 && self::validEnvelope($response, strlen($data))
             );
         } catch (\Throwable) {

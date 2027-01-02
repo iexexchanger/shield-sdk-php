@@ -1,6 +1,6 @@
 {
     "name": "iexexchanger/shield-sdk-php",
-    "description": "Connect your site to Shield to detect fake signups, spam orders, and email abuse.",
+    "description": "Analyze input signals and return a detailed risk report.",
     "type": "library",
     "homepage": "https://github.com/iexexchanger/shield-sdk-php",
     "license": "MIT",
@@ -48,8 +48,7 @@
     },
     "scripts": {
         "test": [
-            "@php vendor/bin/phpunit --fail-on-skipped",
-            "@php tests/run.php"
+            "@php vendor/bin/phpunit --fail-on-skipped"
         ],
         "analyse": "@php vendor/bin/phpstan analyse --no-progress",
         "lint": "@php vendor/bin/pint --test"

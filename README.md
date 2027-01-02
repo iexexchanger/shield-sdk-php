@@ -1,62 +1,31 @@
-# iEX Shield for PHP
+# Shield SDK for PHP
 
-Shield helps protect your site from fake signups, spam orders, and email abuse.
+1.1.0 is in development for Shield HTTP contract 1.0. The service validates supplied observations and returns a risk report. Your site owns every business decision.
 
-The SDK lets your server check a request before it creates an account, accepts an order, or sends an email. Shield returns a decision and explains which signals affected it.
+This branch changes the client API. Existing registry releases use a different request and response format. Use a checkout of this branch for the examples below.
 
-## Install
+[Installation](docs/installation.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Using reports](docs/workflows.md)
 
-```sh
-composer require iexexchanger/shield-sdk-php
-```
+## Analyze an input
 
-[Requirements](docs/installation.md) · [Examples](examples/README.md) · [API reference](docs/api.md)
-
-## Connect
-
-Copy the private URL, API key, policy version, and mode from your Shield dashboard. Keep the key and URL on your server.
+Use your private connection URL including its /s/ path and a server-side test credential. This example requires permission to submit a raw email address. Each call is a separate check.
 
 ```php
-<?php
-
 use IEXExchanger\Shield\Shield;
 
-require __DIR__.'/vendor/autoload.php';
-
-$shield = Shield::connect(
-    apiKey: 'YOUR_API_KEY',
-    baseUrl: 'https://api.iexexchanger.com/s/YOUR_PRIVATE_ROUTE',
-    policyVersion: 1,
-    mode: 'enforce',
+$shield = Shield::connect(apiKey: $apiKey, baseUrl: $baseUrl, environment: 'test');
+$report = $shield->checks->screen(email: 'demo@example.org');
+$custom = $shield->checks->screen(
+    context: [
+        'behavior' => ['automated' => true],
+        'marks' => ['api'],
+        'risk_settings' => ['thresholds' => [5, 15, 25, 35, 45, 55], 'weights' => ['automation' => 47]],
+    ],
+    label: 'sample',
 );
+echo json_encode($custom, JSON_THROW_ON_ERROR);
 ```
 
-## Check a signup
-
-Use the email address, the visitor's IP address, or both. Read the IP from a trusted server source. Omit any value you don't have.
-
-```php
-$signup = $shield->checks->screen(email: $email, ip: $visitorIp);
-$canRegister = $signup->verdict->permits(new DateTimeImmutable());
-```
-
-## Protect verification emails
-
-Run this check before sending a code to help prevent repeated requests from flooding someone's inbox.
-
-```php
-$mail = $shield->checks->screen(
-    email: $email,
-    context: ['action' => 'email.send'],
-);
-
-$canSend = $mail->verdict->permits(new DateTimeImmutable());
-```
-
-In `enforce` mode, proceed only when the check permits it. In `shadow` mode, Shield records its recommendation while your existing rules decide. If the check fails, pause the action and [handle the error](docs/workflows.md#recover-a-failed-request).
-
-[Integration guide](docs/workflows.md) · [Architecture](docs/architecture.md) · [Changelog](CHANGELOG.md)
-
-## License
+The first report inherits the project settings. The second scores 47 points in R5. Labels and marks are optional and have no effect on scoring. Read the full report before applying your own policy.
 
 [MIT](LICENSE) © 2027 iEXExchanger

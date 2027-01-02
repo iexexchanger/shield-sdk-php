@@ -4,24 +4,12 @@ declare(strict_types=1);
 
 use IEXExchanger\Shield\Shield;
 
-require __DIR__.'/bootstrap.php';
+require dirname(__DIR__).'/vendor/autoload.php';
 
-/*
- * Use a previously saved, server-prepared assessment. Do not pass an HTTP
- * form directly to Shield. For an actual transaction, check permits again
- * immediately before committing the same action under its local policy.
- */
-runShieldExample(static function (Shield $client): void {
-    $input = stream_get_contents(STDIN, 65537);
-    if ($input === false || strlen($input) > 65536) {
-        throw new InvalidArgumentException();
-    }
-
-    $attempt = json_decode($input, true, 64, JSON_THROW_ON_ERROR);
-    $assessment = $client->checks->assess($attempt, (string) getenv('SHIELD_STEP_ID', true));
-
-    echo $assessment->verdict->mode->value, ' ', $assessment->verdict->decision->value, PHP_EOL;
-    if (!$assessment->verdict->permits(new DateTimeImmutable())) {
-        exit(2);
-    }
-});
+$report = Shield::fromEnvironment()->checks->assess([
+    'label' => 'sample',
+    'marks' => ['api'],
+    'behavior' => ['automated' => true],
+    'risk_settings' => ['thresholds' => [5, 15, 30, 55, 75, 95], 'weights' => ['automation' => 47]],
+]);
+echo json_encode($report, JSON_THROW_ON_ERROR), PHP_EOL;

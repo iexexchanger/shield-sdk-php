@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace IEXExchanger\Shield\Modules\Mail;
 
 use IEXExchanger\Shield\Modules\Mail\Generated\MailCharacters;
-use IEXExchanger\Shield\Modules\Mail\Generated\MailProviders;
 use InvalidArgumentException;
 
 /**
@@ -178,51 +177,6 @@ final readonly class MailAddress
             base: $base,
             international: $international,
         );
-    }
-
-    /**
-     * Apply an alias rule only on an exact provider match. Preserve the supplied identity
-     * for international local parts, unknown rules and empty tags. Bind the result to the
-     * registry version and project secret.
-     */
-    public function familyReference(
-        #[\SensitiveParameter]
-        string $salt,
-    ): string {
-        $identity = $this->local.'@'.$this->domain;
-        $rule = MailProviders::RULES[$this->domain] ?? null;
-
-        if (!$this->international && $rule !== null && $this->local !== $this->base.'+') {
-            $name = self::providerName($rule['mode'], $this->local, $this->base);
-
-            if ($name !== null) {
-                $identity = $name.'@'.$rule['canonical'];
-            }
-        }
-
-        return hash_hmac('sha256', MailProviders::VERSION."\0".$identity, $salt);
-    }
-
-    /**
-     * Select the provider's canonical spelling when its rule is understood. Returning null
-     * keeps the original address intact when a registry introduces an unfamiliar rule.
-     */
-    private static function providerName(
-        string $mode,
-        #[\SensitiveParameter]
-        string $local,
-        #[\SensitiveParameter]
-        string $base,
-    ): ?string {
-        return match ($mode) {
-            'gmail' => preg_match('/^[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*$/D', $base)
-                ? strtolower(str_replace('.', '', $base)) : null,
-            'plus' => preg_match('/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/D', $base)
-                ? $base : null,
-            'yandex' => preg_match('/^[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*$/D', $local)
-                ? strtolower(str_replace('.', '-', $local)) : null,
-            default => null,
-        };
     }
 
     /**

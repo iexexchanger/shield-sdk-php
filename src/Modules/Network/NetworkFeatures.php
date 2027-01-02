@@ -22,7 +22,7 @@ use InvalidArgumentException;
 final class NetworkFeatures
 {
     /**
-     * Network classes recognized by a local directory and the registration adapter. A missing
+     * Network classes recognized by the local directory and client. A missing
      * range has no category and is recorded separately from a successful match.
      */
     public const array CATEGORIES = [

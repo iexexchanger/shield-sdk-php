@@ -4,121 +4,126 @@ declare(strict_types=1);
 
 namespace IEXExchanger\Shield\Modules\Checks;
 
-use IEXExchanger\Shield\Core\Protocol\Dispatcher;
+use IEXExchanger\Shield\Core\Configuration\Settings;
+use IEXExchanger\Shield\Core\Http\Deadline;
+use IEXExchanger\Shield\Core\Http\DeliveryPipeline;
 use IEXExchanger\Shield\Core\Protocol\Operation;
-use IEXExchanger\Shield\Modules\Checks\Result\Inspection;
+use IEXExchanger\Shield\Core\Protocol\Request;
 use IEXExchanger\Shield\ShieldException;
 use SensitiveParameter;
 
-/**
- * Request a decision for one application action or inspect mail and network signals
- * independently. Use the assessment methods when a worker needs to verify the attempt,
- * operating mode and expiry before acting.
- */
+/** Принимает независимые проверки без создания сессий или бизнес-операций. */
 final readonly class Checks
 {
-    use CheckPreparation;
-
-    /**
-     * Bind all four operations to the connection's dispatcher. Copy its default language
-     * into the local preparation path so errors raised before dispatch use the same language
-     * as response errors.
-     *
-     * @internal
-     */
-    public function __construct(private Dispatcher $dispatcher)
+    /** Привязывает бюджет времени и адрес сервера к одному подключению. */
+    public function __construct(private Settings $settings, private DeliveryPipeline $delivery)
     {
-        $this->screeningLanguage = $dispatcher->language();
     }
 
     /**
-     * Assess a registration with just an email address, just an IP address or both. Supply
-     * action exchange.create in the context to check an order with the same inputs. Strings
-     * send raw values and require the corresponding permissions. Local feature arrays keep
-     * the addresses on the server. The attempt ID doubles as the operation key when the
-     * caller omits the key.
+     * Объединяет переданные наблюдения в один запрос. Пустые блоки не создаются.
      *
-     * @param string|array<string, mixed>|null $email A mailbox or mail features.
-     * @param string|array<string, mixed>|null $ip A visitor IP or network features.
-     * @param array<string, mixed> $context Optional assessment fields such as action or actor.
-     *
-     * @throws ShieldException If the signals, transport or assessment are invalid.
+     * @param string|array<string,mixed>|null $email Адрес или локальные признаки.
+     * @param string|array<string,mixed>|null $ip IP или его псевдоним.
+     * @param array<string,mixed> $context Необязательные метки, поведение и шкала.
      */
     public function screen(
         #[SensitiveParameter]
         string|array|null $email = null,
         #[SensitiveParameter]
         string|array|null $ip = null,
-        #[SensitiveParameter]
         array $context = [],
         ?string $key = null,
         ?string $language = null,
+        ?string $label = null
     ): Assessment {
-        $input = Screening::prepare($email, $ip, $context, $this->dispatcher->language($language));
+        if (array_key_exists('email', $context) || array_key_exists('network', $context) || ($label !== null && array_key_exists('label', $context))) {
+            throw new ShieldException('invalid_payload');
+        }
+        if ($label !== null) {
+            $context['label'] = $label;
+        }
+        if ($email !== null) {
+            $context['email'] = is_string($email) ? ['address' => $email] : $email;
+        }
+        if ($ip !== null) {
+            $context['network'] = is_string($ip) ? ['ip' => $ip] : $ip;
+        }
 
-        return $this->assess($input, $key ?? $input['attempt_id'], $language);
+        return $this->assess($context, $key, $language);
     }
 
     /**
-     * Submit one prepared step and verify the returned decision against its request. Store
-     * the payload and operation key before dispatch. If a timeout leaves delivery uncertain,
-     * retry the saved step with the same key so the service can recognize the attempt.
+     * Отправляет только предоставленные данные. Для повторов между процессами
+     * вызывающий код передаёт ранее сохранённый ключ и неизменный запрос.
      *
-     * @param array<string,mixed> $input Operation fields in the Shield assessment schema.
-     *
-     * @throws ShieldException On transport failure, expiry or a mismatched decision.
+     * @param array<string,mixed> $input Документ с измерениями и настройками.
      */
-    public function assess(
-        #[SensitiveParameter]
-        array $input,
-        string $key,
-        ?string $language = null,
-    ): Assessment {
-        return $this->dispatcher->send(Operation::Assess, $input, $key, $language);
-    }
-
-    /**
-     * Inspect a domain or the signals returned by mail->features(). If the caller supplies
-     * an address field, the request sends the raw mailbox and requires the corresponding
-     * permission. Use a full assessment to associate an ownership check or address change
-     * with a specific attempt.
-     *
-     * @param array<string,mixed> $email Domain, derived mail signals or an authorized raw address.
-     *
-     * @return Inspection Mailbox checks and any reported alias or domain observations.
-     *
-     * @throws ShieldException If transmission or receipt validation fails.
-     */
-    public function email(#[SensitiveParameter] array $email, string $key, ?string $language = null): Inspection
+    public function assess(#[SensitiveParameter] array $input, ?string $key = null, ?string $language = null): Assessment
     {
-        $receipt = $this->dispatcher->send(
-            Operation::EmailCheck,
-            ['email' => $email],
-            $key,
-            $language,
-        );
-
-        return EvidenceDecoder::inspection($receipt);
+        return $this->submit(Operation::Assess, $input, $key, $language);
     }
 
     /**
-     * Inspect one raw visitor IP after resolving the trusted proxy chain on the server. This
-     * endpoint reports signal checks for the supplied address. Use a full assessment to
-     * submit local references or bind the result to a particular action.
+     * Проверяет почту с независимым правом и разовыми настройками оценки.
      *
-     * @return Inspection Network checks and the time of the lookup.
-     *
-     * @throws ShieldException If transmission or receipt validation fails.
+     * @param array<string,mixed> $email Исходный адрес либо домен и признаки ящика.
+     * @param array<string,mixed> $context Метка, отметки и настройки риска.
      */
-    public function ip(#[SensitiveParameter] string $ip, string $key, ?string $language = null): Inspection
+    public function email(#[SensitiveParameter] array $email, ?string $key = null, array $context = []): Assessment
     {
-        $receipt = $this->dispatcher->send(
-            Operation::IPCheck,
-            ['network' => ['ip' => $ip]],
-            $key,
-            $language,
-        );
+        return $this->submit(Operation::EmailCheck, $this->metadata($context) + ['email' => $email], $key, null);
+    }
 
-        return EvidenceDecoder::inspection($receipt);
+    /**
+     * Передаёт IP или псевдоним для подсчёта частоты с отдельным правом.
+     *
+     * @param string|array<string,mixed> $ip Адрес либо блок сетевых наблюдений.
+     * @param array<string,mixed> $context Метка, отметки и настройки риска.
+     */
+    public function ip(#[SensitiveParameter] string|array $ip, ?string $key = null, array $context = []): Assessment
+    {
+        $network = is_string($ip) ? ['ip' => $ip] : $ip;
+
+        return $this->submit(Operation::IPCheck, $this->metadata($context) + ['network' => $network], $key, null);
+    }
+
+    /**
+     * Не допускает передачу второго источника по узкому праву.
+     *
+     * @param array<string,mixed> $context Параметры одной проверки.
+     *
+     * @return array<string,mixed>
+     */
+    private function metadata(array $context): array
+    {
+        if (array_diff(array_keys($context), ['label', 'marks', 'risk_settings']) !== []) {
+            throw new ShieldException('invalid_payload', language: $this->settings->defaultLanguage);
+        }
+
+        return $context;
+    }
+
+    /**
+     * Проверяет неизменяемое тело до отправки и сопоставляет отчёт после передачи.
+     *
+     * @param array<string,mixed> $fields Параметры проверки без служебного домена.
+     */
+    private function submit(Operation $operation, #[SensitiveParameter] array $fields, ?string $key, ?string $language): Assessment
+    {
+        $lang = $this->settings->resolveLanguage($language);
+        if (!Input::valid($fields)) {
+            throw new ShieldException('invalid_payload', language: $lang);
+        }
+        if ($this->settings->domain !== null) {
+            $fields['domain'] = $this->settings->domain;
+        }
+        $request = new Request($operation, $fields, $key, $lang);
+        $deadline = new Deadline($this->settings->deadlineMs, $this->settings->maxRetries, $lang);
+        $body = $this->delivery->deliver($request, $deadline);
+        $result = Assessment::parse($body, $request->fields(), $lang);
+        $deadline->ensureOpen();
+
+        return $result;
     }
 }

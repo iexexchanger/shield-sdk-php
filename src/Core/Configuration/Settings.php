@@ -35,8 +35,6 @@ final readonly class Settings
         string $apiKey,
         #[SensitiveParameter]
         string $baseUrl,
-        public int $policyVersion,
-        public string $mode,
         public string $environment = 'live',
         public ?string $domain = null,
         public ?string $ca = null,
@@ -49,8 +47,6 @@ final readonly class Settings
         if (
             !Fields::validLanguage($this->defaultLanguage)
             || !in_array($environment, ['test', 'live'], true)
-            || !in_array($mode, ['enforce', 'shadow'], true)
-            || !Fields::inRange($policyVersion, 1, 2_147_483_647)
             || !Fields::inRange($maxRetries, 0, 2)
             || !Fields::inRange($deadlineMs, 100, 10_000)
             || ($domain !== null && !Fields::validDomain($domain))
@@ -79,11 +75,11 @@ final readonly class Settings
      * Expose only the two deployment labels that are safe to include
      * in a diagnostic dump. File paths and project bindings stay private.
      *
-     * @return array{environment: string, mode: string}
+     * @return array{environment: string}
      */
     public function __debugInfo(): array
     {
-        return ['environment' => $this->environment, 'mode' => $this->mode];
+        return ['environment' => $this->environment];
     }
 
     /**

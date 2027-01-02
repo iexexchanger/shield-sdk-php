@@ -1,66 +1,23 @@
-# Shield API 2.0.0 · PHP operations
+# Shield API 1.0.0 · PHP operations
 
 [Connect](../README.md) · [Integration guide](workflows.md) · [Examples](../examples/README.md)
 
 Each call uses POST relative to the private connection URL. The SDK supplies the path and headers.
 Use a separate reporting credential. When a row lists several scopes, one applicable scope is required.
-A successful check returns a decision or observation. Only a current assessment can authorize an action.
+Each check returns a risk report. The site decides how to use the findings.
 
 ## Checks
 
 | Client call | Route | HTTP | Scope |
 | --- | --- | --- | --- |
-| `$shield->checks->assess($form, $stepId)` | `/v1/assess` | 200 | `assess` |
-| `$shield->checks->email($emailFeatures, $stepId)` | `/v1/email/check` | 200 | `email` |
-| `$shield->checks->ip($ip, $stepId)` | `/v1/ip/check` | 200 | `ip` |
-
-## Events
-
-| Client call | Route | HTTP | Scope |
-| --- | --- | --- | --- |
-| `$shield->events->send($event, $stepId)` | `/v1/events` | 202 | `events.backend` or `events.delivery` or `events.payment` or `events.operator` or `events` |
-
-## Diagnostics
-
-| Client call | Route | HTTP | Scope |
-| --- | --- | --- | --- |
-| `$shield->diagnostics->publish($snapshot)` | `/v1/diagnostics` | 202 | `events.backend` or `events` |
-
-## Mail
-
-| Client call | Route | HTTP | Scope |
-| --- | --- | --- | --- |
-| `$shield->mail->policy($nodeRef, $stepId)` | `/v1/mail/policy` | 200 | `assess` |
-| `$shield->mail->acknowledge($policy, $stepId)` | `/v1/mail/policy/ack` | 200 | `assess` |
+| `$shield->checks->assess($form, $key)` | `/v1/assess` | 200 | `assess` |
+| `$shield->checks->email($emailFeatures, $key)` | `/v1/email/check` | 200 | `email` |
+| `$shield->checks->ip($ip, $key)` | `/v1/ip/check` | 200 | `ip` |
 
 ## Reports
 
 | Client call | Route | HTTP | Scope |
 | --- | --- | --- | --- |
-| `$shield->reports->catalog($stepId)` | `/v1/reports/catalog` | 200 | `reports:read` |
-| `$shield->reports->summary($query, $stepId)` | `/v1/reports/summary` | 200 | `reports:read` |
-| `$shield->reports->timeseries($query, $stepId)` | `/v1/reports/timeseries` | 200 | `reports:read` |
-| `$shield->reports->breakdown($query, $stepId)` | `/v1/reports/breakdown` | 200 | `reports:read` |
-| `$shield->reports->attempts($query, $stepId)` | `/v1/reports/attempts` | 200 | `reports:details` |
-| `$shield->reports->assessment($assessmentId, $stepId)` | `/v1/reports/assessment` | 200 | `reports:details` |
-| `$shield->reports->campaigns($query, $stepId)` | `/v1/reports/campaigns` | 200 | `reports:campaigns` |
-| `$shield->reports->campaign($campaignId, $stepId)` | `/v1/reports/campaign` | 200 | `reports:campaigns` |
-| `$shield->reports->registrations($query, $stepId)` | `/v1/reports/registrations` | 200 | `reports:read` |
-| `$shield->reports->mail($query, $stepId)` | `/v1/reports/mail` | 200 | `reports:read` |
-| `$shield->reports->network($query, $stepId)` | `/v1/reports/network` | 200 | `reports:read` |
-| `$shield->reports->exchange($query, $stepId)` | `/v1/reports/exchange` | 200 | `reports:read` |
-| `$shield->reports->coverage($query, $stepId)` | `/v1/reports/coverage` | 200 | `reports:read` |
-| `$shield->reports->effectiveness($query, $stepId)` | `/v1/reports/effectiveness` | 200 | `reports:quality` |
-| `$shield->reports->usage($query, $stepId)` | `/v1/reports/usage` | 200 | `reports:usage` |
-| `$shield->reports->changes($cursor, $pageSize, $stepId)` | `/v1/reports/changes` | 200 | `reports:sync` |
-
-## Exports
-
-| Client call | Route | HTTP | Scope |
-| --- | --- | --- | --- |
-| `$shield->exports->create($reportName, $query, $format, $stepId)` | `/v1/reports/exports/create` | 200 | `reports:export` |
-| `$shield->exports->status($exportId)` | `/v1/reports/exports/status` | 200 | `reports:export` |
-| `$shield->exports->download($exportId)` | `/v1/reports/exports/download` | 200 | `reports:export` |
-| `$shield->exports->cancel($exportId, $stepId)` | `/v1/reports/exports/cancel` | 200 | `reports:export` |
+| `$shield->reports->usage($query, $key)` | `/v1/reports/usage` | 200 | `reports:usage` |
 
 Generated from the Shield OpenAPI contract and the interactive SDK examples.

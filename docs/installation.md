@@ -1,22 +1,22 @@
-# Install iEX Shield
+# Development installation
 
-Use 64-bit PHP 8.5 or later in the PHP 8 series with the ctype, curl, filter and intl extensions. Run this command in your application directory to install the SDK from [Packagist](https://packagist.org/packages/iexexchanger/shield-sdk-php).
+Use PHP 8.5 with Composer and run `composer install` in the SDK directory. Run `composer test` to verify it locally.
 
-```sh
-composer require iexexchanger/shield-sdk-php
-```
+## Offline check
 
-Check the installed version with `composer show iexexchanger/shield-sdk-php`. You can run the following example without a Shield account or a network connection.
+This example uses a synthetic secret. It makes no network request.
 
 ```php
 <?php
+
+declare(strict_types=1);
 
 use IEXExchanger\Shield\Shield;
 
 require __DIR__.'/vendor/autoload.php';
 
-$attempt = Shield::local()->checks->prepareScreen(email: 'alex@example.com');
-echo $attempt['attempt_id'], PHP_EOL;
+$features = Shield::local()->mail->features('demo@example.org', str_repeat('a', 48));
+echo $features['domain'], PHP_EOL;
 ```
 
-This prepares a signup request locally. To get a decision, [connect your site](../README.md#connect) and [check a signup](../README.md#check-a-signup).
+For a connected client set SHIELD_URL and SHIELD_API_KEY on your server. Set SHIELD_ENVIRONMENT to test or live, and optionally SHIELD_DOMAIN and SHIELD_LANGUAGE. Keep keys and private routes out of logs and browser bundles.

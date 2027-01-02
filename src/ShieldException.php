@@ -188,44 +188,23 @@ final class ShieldException extends RuntimeException
     }
 
     /**
-     * Select the recovery action without granting permission to proceed. Resolve an
-     * ambiguous commit before creating another operation.
+     * Классифицирует только состояние доставки. При неизвестном исходе
+     * необходимо сверить квитанцию с прежним ключом и тем же телом.
      *
-     * @return 'deny'|'refresh'|'wait'|'reconcile'
+     * @return 'failed'|'retry'|'reconcile'
      */
-    public function recoveryAction(?string $policy = null): string
+    public function recoveryAction(): string
     {
         if ($this->priorOutcomeUnknown) {
             return 'reconcile';
         }
-
-        if ($this->status === 409 && $this->problem === 'policy_changed') {
-            return 'refresh';
+        if ($this->status === 503 && in_array($this->problem, ['unavailable', 'busy'], true)) {
+            return $this->retryable ? 'retry' : 'failed';
         }
-
-        $temporary = match ($this->status) {
-            503 => in_array($this->problem, ['unavailable', 'busy'], true),
-            429 => in_array($this->problem, ['capacity_exceeded', 'rate_limited'], true),
-            default => false,
-        };
-        if ($temporary) {
-            return $policy === 'defer' && $this->retryable ? 'wait' : 'deny';
-        }
-
-        if ($this->status >= 400 && $this->status < 500) {
-            return 'deny';
-        }
-
-        if (
-            $this->status >= 500
-            || in_array($this->getMessage(), [
-                'transport_failed', 'deadline_exceeded', 'invalid_response', 'invalid_ack', 'expired',
-                'context_mismatch', 'invalid_expiration',
-            ], true)
-        ) {
+        if ($this->status >= 500 || in_array($this->getMessage(), ['transport_failed', 'deadline_exceeded', 'invalid_response'], true)) {
             return 'reconcile';
         }
 
-        return 'deny';
+        return $this->retryable ? 'retry' : 'failed';
     }
 }

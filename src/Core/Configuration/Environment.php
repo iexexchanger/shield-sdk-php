@@ -25,19 +25,11 @@ final class Environment
      */
     public static function load(#[SensitiveParameter] ?array $settings): Settings
     {
-        $version = self::read($settings, 'SHIELD_POLICY_VERSION');
-
-        if ($version === null || preg_match('/^[1-9][0-9]{0,9}$/D', $version) !== 1) {
-            throw new ShieldException('invalid_configuration');
-        }
-
         return new Settings(
             apiKey: self::read($settings, 'SHIELD_API_KEY') ?? '',
             baseUrl: self::read($settings, 'SHIELD_URL') ?? '',
             environment: self::read($settings, 'SHIELD_ENVIRONMENT') ?? 'live',
             domain: self::read($settings, 'SHIELD_DOMAIN'),
-            policyVersion: (int) $version,
-            mode: self::read($settings, 'SHIELD_MODE') ?? '',
             ca: self::read($settings, 'SHIELD_CA'),
             language: self::read($settings, 'SHIELD_LANGUAGE'),
         );

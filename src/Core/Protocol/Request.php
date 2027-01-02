@@ -41,19 +41,17 @@ final readonly class Request
         public string $language,
     ) {
         $this->reportName = $operation->reportName();
-        $flags = match (true) {
-            $this->reportName !== null => JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-            $operation === Operation::SubmitSiteDiagnostics => 0,
-            default => JSON_UNESCAPED_SLASHES,
-        };
-
-        $this->body = JsonDocument::encode($fields, $language, $flags);
+        $this->body = JsonDocument::encode($fields, $language, JSON_UNESCAPED_SLASHES);
 
         if (strlen($this->body) > self::MAX_BODY_BYTES) {
             throw new ShieldException('invalid_payload', language: $language);
         }
 
-        $this->key = $this->resolveKey($key);
+        $key ??= 'req_'.bin2hex(random_bytes(20));
+        if (!Fields::validId($key)) {
+            throw new ShieldException('invalid_idempotency_key', language: $language);
+        }
+        $this->key = $key;
     }
 
     /**
@@ -66,33 +64,6 @@ final readonly class Request
     public function fields(): array
     {
         return json_decode($this->body, true, flags: JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * A reporting read can start with an automatically generated key.
-     * Commands and export mutations need the durable key from the caller,
-     * including when the caller retries after a worker restart.
-     */
-    private function resolveKey(?string $key): string
-    {
-        if ($this->operation === Operation::SubmitSiteDiagnostics) {
-            return 'diag_'.hash('sha256', $this->body);
-        }
-
-        if (
-            $key === null
-            && $this->reportName !== null
-            && $this->operation !== Operation::ReportsExportsCreate
-            && $this->operation !== Operation::ReportsExportsCancel
-        ) {
-            return 'read_'.bin2hex(random_bytes(20));
-        }
-
-        if ($key === null || !Fields::validId($key)) {
-            throw new ShieldException('invalid_idempotency_key', language: $this->language);
-        }
-
-        return $key;
     }
 
     /**
