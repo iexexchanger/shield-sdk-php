@@ -142,7 +142,7 @@ final class JsonDocument
      */
     private static function validCollections(\stdClass $object): bool
     {
-        $collections = ['checks', 'categories', 'reasons', 'marks', 'thresholds', 'items'];
+        $collections = ['checks', 'categories', 'reasons', 'marks', 'thresholds', 'levels', 'band_names', 'items'];
 
         foreach ($collections as $name) {
             if (property_exists($object, $name) && !is_array($object->{$name})) {

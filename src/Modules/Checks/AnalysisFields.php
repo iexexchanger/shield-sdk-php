@@ -46,6 +46,14 @@ final class AnalysisFields
         'checks',
         'label',
         'marks',
+        'band_names',
+        'levels',
+        'risk_percent',
+        'risk_level',
+        'risk_band_name',
+        'levels_source',
+        'label_name',
+        'rule_name',
     ];
 
     public const array CHECK_FIELDS = [
@@ -63,5 +71,6 @@ final class AnalysisFields
         'window_seconds',
         'suggested_domain',
         'value',
+        'signal_level',
     ];
 }

@@ -40,6 +40,9 @@ final class AnalysisTest extends TestCase
         self::assertSame($fixture['request'], json_decode((string) $handler->getLastRequest()->getBody(), true, flags: JSON_THROW_ON_ERROR));
         self::assertSame($fixture['report'], $report->jsonSerialize());
         self::assertSame('R6', $report->band);
+        self::assertSame('low', $report->level);
+        self::assertSame(7, $report->percent);
+        self::assertSame('R6', $report->bandName);
         self::assertTrue(Input::valid(['behavior' => ['automated' => false], 'risk_settings' => ['weights' => ['vpn' => 0]]]));
     }
 
@@ -67,6 +70,10 @@ final class AnalysisTest extends TestCase
             ['checks' => [['action' => 'send'] + $fixture['report']['checks'][0]]],
             ['risk_band' => 'R0'],
             ['risk_score' => 8],
+            ['risk_percent' => 8],
+            ['risk_level' => 'high'],
+            ['risk_band_name' => 'Custom'],
+            ['levels' => []],
             ['risk_score' => 9, 'risk' => ['behavior' => 9] + $fixture['report']['risk']],
             ['assessment_status' => 'not_assessed', 'risk' => null, 'risk_band' => null, 'risk_score' => null],
             ['assessment_status' => 'partial'],

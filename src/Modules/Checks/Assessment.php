@@ -11,7 +11,7 @@ use JsonSerializable;
 /** Неизменяемый отчёт одной проверки с фактической шкалой и источниками весов. */
 final readonly class Assessment implements JsonSerializable
 {
-    private const array SOURCES = ['system', 'project', 'request'];
+    private const array SOURCES = ['system', 'project', 'rule', 'admin', 'request'];
 
     /**
      * Создаёт представление только после сверки измерений и метаданных.
@@ -20,7 +20,7 @@ final readonly class Assessment implements JsonSerializable
      * @param list<int> $thresholds Нижние границы уровней.
      * @param list<array<string,mixed>> $checks Подробные наблюдения.
      */
-    private function __construct(private array $document, public string $id, public ?int $score, public ?string $band, public string $status, public ?string $label, public array $thresholds, public array $checks)
+    private function __construct(private array $document, public string $id, public ?int $score, public ?int $percent, public ?string $level, public ?string $bandName, public ?string $band, public string $status, public ?string $label, public ?string $labelName, public ?string $ruleName, public array $thresholds, public array $checks)
     {
     }
 
@@ -39,16 +39,26 @@ final readonly class Assessment implements JsonSerializable
         $source = $body['thresholds_source'] ?? null;
         $settings = $sent['risk_settings'] ?? [];
         $thresholds = $body['thresholds'] ?? null;
+        $levels = $body['levels'] ?? null;
+        $origin = $body['levels_source'] ?? null;
+        $names = $body['band_names'] ?? null;
         $id = $body['assessment_id'] ?? null;
         $checks = $body['checks'] ?? null;
         if (!is_string($id) || !preg_match('/^as_[0-9a-f]{32}$/D', $id)
             || Fields::instant($body['evaluated_at'] ?? null) === null
             || ($body['language'] ?? null) !== $language
+            || ((array_key_exists('label_name', $body) || array_key_exists('rule_name', $body))
+                && (!isset($sent['label']) || !Input::names([$body['label_name'] ?? null], 1) || !Input::names([$body['rule_name'] ?? null], 1)))
             || array_key_exists('label', $body) !== isset($sent['label'])
             || array_key_exists('marks', $body) !== isset($sent['marks'])
             || ($body['label'] ?? null) !== ($sent['label'] ?? null)
             || ($body['marks'] ?? null) !== ($sent['marks'] ?? null)
             || !is_array($settings) || !is_array($thresholds) || !Input::thresholds($thresholds)
+            || !Input::levels($levels) || !in_array($origin, self::SOURCES, true)
+            || ($origin === 'request') !== isset($settings['levels'])
+            || ($origin === 'request' && $levels != $settings['levels'])
+            || !is_array($names) || !Input::names($names, count($thresholds) + 1)
+            || ($source === 'request' && $names !== ($settings['band_names'] ?? array_map(static fn (int $n): string => 'R'.$n, range(0, count($thresholds)))))
             || !in_array($source, self::SOURCES, true)
             || ($source === 'request') !== isset($settings['thresholds'])
             || ($source === 'request' && $thresholds !== $settings['thresholds'])
@@ -59,7 +69,7 @@ final readonly class Assessment implements JsonSerializable
             || count(array_unique($body['categories'])) !== count($body['categories'])
             || !is_array($checks) || !array_is_list($checks) || $checks === []
             || array_diff(array_keys($body), AnalysisFields::REPORT_FIELDS) !== []
-            || array_diff(['risk', 'risk_score', 'risk_band', 'assessment_status'], array_keys($body)) !== []) {
+            || array_diff(['risk', 'risk_score', 'risk_band', 'risk_level', 'risk_percent', 'risk_band_name', 'assessment_status'], array_keys($body)) !== []) {
             throw $invalid;
         }
         $measured = false;
@@ -92,6 +102,18 @@ final readonly class Assessment implements JsonSerializable
             if ($check['status'] === 'matched') {
                 $reasons[] = $check['id'];
             }
+            if (array_key_exists('signal_level', $check)) {
+                $expected = null;
+
+                foreach ($levels as $candidate) {
+                    if ($candidate['min'] <= $check['weight']) {
+                        $expected = $candidate['name'];
+                    }
+                }
+                if ($check['status'] !== 'matched' || $check['signal_level'] !== $expected) {
+                    throw $invalid;
+                }
+            }
             $override = $settings['weights'][strtolower($check['id'])] ?? null;
             if (($override !== null) !== ($check['weight_source'] === 'request') || ($override !== null && $override !== $check['weight'])) {
                 throw $invalid;
@@ -115,7 +137,21 @@ final readonly class Assessment implements JsonSerializable
             throw $invalid;
         }
 
-        return new self($body, $id, $score, $band, $status, $body['label'] ?? null, $thresholds, $checks);
+        $level = null;
+        $bandName = null;
+        if ($score !== null && $band !== null) {
+            foreach ($levels as $item) {
+                if ($score >= $item['min']) {
+                    $level = $item['name'];
+                }
+            }
+            $bandName = $names[(int)substr($band, 1)];
+        }
+        if ($body['risk_level'] !== $level || $body['risk_percent'] !== $score || $body['risk_band_name'] !== $bandName) {
+            throw $invalid;
+        }
+
+        return new self($body, $id, $score, $score, $level, $bandName, $band, $status, $body['label'] ?? null, $body['label_name'] ?? null, $body['rule_name'] ?? null, $thresholds, $checks);
     }
 
     /**

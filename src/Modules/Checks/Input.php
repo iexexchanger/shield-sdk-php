@@ -11,13 +11,13 @@ final class Input
 {
     private const string TAG = '/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/D';
 
-    /** Принимает шесть различных возрастающих целых границ от 1 до 100.
+    /** Принимает от одной до шести различных возрастающих целых границ от 1 до 100.
      *
      * @phpstan-assert-if-true list<int> $values
      */
     public static function thresholds(mixed $values): bool
     {
-        if (!is_array($values) || !array_is_list($values) || count($values) !== 6) {
+        if (!is_array($values) || !array_is_list($values) || $values === [] || count($values) > 6) {
             return false;
         }
         $previous = 0;
@@ -32,13 +32,66 @@ final class Input
         return true;
     }
 
+    /** Сверяет подписи со шкалой, включая нулевой диапазон. */
+    public static function names(mixed $values, int $expected): bool
+    {
+        if (!is_array($values) || !array_is_list($values) || count($values) !== $expected) {
+            return false;
+        }
+        $seen = [];
+
+        foreach ($values as $name) {
+            if (!is_string($name) || trim($name) !== $name || !preg_match('/\A[\p{L}\p{N}][\p{L}\p{N} ._-]{0,31}\z/u', $name)) {
+                return false;
+            }
+            $key = mb_strtolower($name, 'UTF-8');
+            if (isset($seen[$key])) {
+                return false;
+            }
+            $seen[$key] = true;
+        }
+
+        return true;
+    }
+
+    /**
+     * Не допускает пропуск нулевого уровня и совпадающие границы.
+     *
+     * @phpstan-assert-if-true list<array{name:string,min:int}> $values
+     */
+    public static function levels(mixed $values): bool
+    {
+        if (!is_array($values) || !array_is_list($values) || !in_array(count($values), [3, 4], true)) {
+            return false;
+        }
+        $last = -1;
+        $names = [];
+
+        foreach ($values as $i => $item) {
+            if (!is_array($item) || count($item) !== 2 || !is_int($item['min'] ?? null) ||
+                ($i === 0 && $item['min'] !== 0) || $item['min'] <= $last || $item['min'] > 100) {
+                return false;
+            }
+            $last = $item['min'];
+            $names[] = $item['name'] ?? null;
+        }
+
+        return self::names($names, count($values));
+    }
+
     /** Отклоняет неизвестные имена и значения за пределами шкалы, включая числовые строки. */
     private static function settings(mixed $settings): bool
     {
-        if (!is_array($settings) || $settings === [] || array_diff(array_keys($settings), ['thresholds', 'weights']) !== []) {
+        if (!is_array($settings) || $settings === [] || array_diff(array_keys($settings), ['thresholds', 'weights', 'levels', 'band_names']) !== []) {
             return false;
         }
         if (array_key_exists('thresholds', $settings) && !self::thresholds($settings['thresholds'])) {
+            return false;
+        }
+        if (array_key_exists('band_names', $settings) && (!isset($settings['thresholds']) || !self::names($settings['band_names'], count($settings['thresholds']) + 1))) {
+            return false;
+        }
+        if (array_key_exists('levels', $settings) && !self::levels($settings['levels'])) {
             return false;
         }
         if (array_key_exists('weights', $settings)) {
