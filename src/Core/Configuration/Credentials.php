@@ -79,7 +79,7 @@ final readonly class Credentials
      */
     private static function validEndpoint(#[\SensitiveParameter] string $baseUrl): bool
     {
-        if (!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/s/[0-9a-f]{64}$~D', $baseUrl)
+        if (!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/shield/s/[0-9a-f]{64}$~D', $baseUrl)
             || !filter_var($baseUrl, FILTER_VALIDATE_URL)) {
             return false;
         }

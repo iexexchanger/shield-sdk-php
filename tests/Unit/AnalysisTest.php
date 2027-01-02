@@ -28,7 +28,7 @@ final class AnalysisTest extends TestCase
     /** Использует только тестовое подключение с подготовленным ответом. */
     private function client(MockHandler $handler, int $maxRetries = 0): Shield
     {
-        return Shield::connect(str_repeat('x', 40), 'https://shield.example/s/'.str_repeat('f', 64), environment: 'test', maxRetries: $maxRetries, http: new Client(['handler' => $handler]));
+        return Shield::connect(str_repeat('x', 40), 'https://shield.example/shield/s/'.str_repeat('f', 64), environment: 'test', maxRetries: $maxRetries, http: new Client(['handler' => $handler]));
     }
 
     /** Проверяет точный состав запроса, шкалу из ответа и нулевой вес. */
@@ -37,6 +37,7 @@ final class AnalysisTest extends TestCase
         $fixture = $this->fixture();
         $handler = new MockHandler([new Response(200, ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'], json_encode($fixture['report'], JSON_THROW_ON_ERROR))]);
         $report = $this->client($handler)->checks->assess($fixture['request']);
+        self::assertSame('/shield/s/'.str_repeat('f', 64).'/v1/assess', $handler->getLastRequest()->getUri()->getPath());
         self::assertSame($fixture['request'], json_decode((string) $handler->getLastRequest()->getBody(), true, flags: JSON_THROW_ON_ERROR));
         self::assertSame($fixture['report'], $report->jsonSerialize());
         self::assertSame('R6', $report->band);
@@ -44,6 +45,13 @@ final class AnalysisTest extends TestCase
         self::assertSame(7, $report->percent);
         self::assertSame('R6', $report->bandName);
         self::assertTrue(Input::valid(['behavior' => ['automated' => false], 'risk_settings' => ['weights' => ['vpn' => 0]]]));
+    }
+
+    /** Исключает отправку ключа на соседний сервис общего шлюза. */
+    public function testRejectsAnotherService(): void
+    {
+        $this->expectException(ShieldException::class);
+        Shield::connect(str_repeat('x', 40), 'https://api.example/rates/s/'.str_repeat('f', 64));
     }
 
     /** Отклоняет пустые документы, неоднозначные границы и посторонние поля. */
