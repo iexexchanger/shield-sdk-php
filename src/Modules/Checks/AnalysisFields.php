@@ -52,6 +52,7 @@ final class AnalysisFields
         'risk_level',
         'risk_band_name',
         'levels_source',
+        'domain_policy',
         'label_name',
         'rule_name',
     ];

@@ -19,8 +19,9 @@ final readonly class Assessment implements JsonSerializable
      * @param array<string,mixed> $document Проверенный полный документ для журнала.
      * @param list<int> $thresholds Нижние границы уровней.
      * @param list<array<string,mixed>> $checks Подробные наблюдения.
+     * @param array{source:'project'|'rule', match:'allow'|'deny'|'none', domain_allowed:bool, level_allowed:?bool}|null $domainPolicy Сопоставление с настройками владельца без раскрытия списка адресов.
      */
-    private function __construct(private array $document, public string $id, public ?int $score, public ?int $percent, public ?string $level, public ?string $bandName, public ?string $band, public string $status, public ?string $label, public ?string $labelName, public ?string $ruleName, public array $thresholds, public array $checks)
+    private function __construct(private array $document, public string $id, public ?int $score, public ?int $percent, public ?string $level, public ?string $bandName, public ?string $band, public string $status, public ?string $label, public ?string $labelName, public ?string $ruleName, public array $thresholds, public array $checks, public ?array $domainPolicy)
     {
     }
 
@@ -44,6 +45,19 @@ final readonly class Assessment implements JsonSerializable
         $names = $body['band_names'] ?? null;
         $id = $body['assessment_id'] ?? null;
         $checks = $body['checks'] ?? null;
+        $policy = $body['domain_policy'] ?? null;
+        if (array_key_exists('domain_policy', $body) && (
+            !isset($sent['email']) || !is_array($policy) || count($policy) !== 4
+            || !in_array($policy['source'] ?? null, ['project', 'rule'], true)
+            || ($policy['source'] === 'rule' && !isset($body['rule_name']))
+            || !in_array($policy['match'] ?? null, ['allow', 'deny', 'none'], true)
+            || !is_bool($policy['domain_allowed'] ?? null)
+            || ($policy['match'] !== 'none' && $policy['domain_allowed'] !== ($policy['match'] === 'allow'))
+            || !array_key_exists('level_allowed', $policy)
+            || ($policy['level_allowed'] !== null && (!is_bool($policy['level_allowed']) || !isset($body['risk_level'])))
+        )) {
+            throw $invalid;
+        }
         if (!is_string($id) || !preg_match('/^as_[0-9a-f]{32}$/D', $id)
             || Fields::instant($body['evaluated_at'] ?? null) === null
             || ($body['language'] ?? null) !== $language
@@ -151,7 +165,7 @@ final readonly class Assessment implements JsonSerializable
             throw $invalid;
         }
 
-        return new self($body, $id, $score, $score, $level, $bandName, $band, $status, $body['label'] ?? null, $body['label_name'] ?? null, $body['rule_name'] ?? null, $thresholds, $checks);
+        return new self($body, $id, $score, $score, $level, $bandName, $band, $status, $body['label'] ?? null, $body['label_name'] ?? null, $body['rule_name'] ?? null, $thresholds, $checks, $policy);
     }
 
     /**

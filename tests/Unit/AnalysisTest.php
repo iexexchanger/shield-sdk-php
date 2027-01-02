@@ -65,6 +65,7 @@ final class AnalysisTest extends TestCase
 
         $invalid = [
             ['label' => 'wrong'],
+            ['domain_policy' => ['source' => 'project', 'match' => 'allow', 'domain_allowed' => true, 'level_allowed' => null]],
             ['decision' => 'allow'],
             ['applied_decision' => 'allow'],
             ['checks' => [['action' => 'send'] + $fixture['report']['checks'][0]]],
@@ -89,6 +90,31 @@ final class AnalysisTest extends TestCase
             try {
                 $this->client($handler)->checks->assess($fixture['request']);
                 self::fail('Клиент принял несогласованный ответ');
+            } catch (ShieldException $error) {
+                self::assertSame('invalid_response', $error->getMessage());
+            }
+        }
+    }
+
+    /** Подтверждает независимость допуска по домену и уровню. */
+    public function testDomainPolicy(): void
+    {
+        $fixture = $this->fixture();
+        $request = $fixture['request'] + ['email' => ['domain' => 'example.org']];
+        $policy = ['source' => 'project', 'match' => 'deny', 'domain_allowed' => false, 'level_allowed' => true];
+        $responses = [];
+
+        foreach ([$policy, ['domain_allowed' => true] + $policy, ['action' => 'accept'] + $policy, ['source' => 'rule'] + $policy] as $case) {
+            $body = json_encode(['domain_policy' => $case] + $fixture['report'], JSON_THROW_ON_ERROR);
+            $responses[] = new Response(200, ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'], $body);
+        }
+        $client = $this->client(new MockHandler($responses));
+        self::assertSame($policy, $client->checks->assess($request)->domainPolicy);
+
+        for ($i = 1;$i < count($responses);$i++) {
+            try {
+                $client->checks->assess($request);
+                self::fail('Клиент принял противоречивый результат проверки домена');
             } catch (ShieldException $error) {
                 self::assertSame('invalid_response', $error->getMessage());
             }
