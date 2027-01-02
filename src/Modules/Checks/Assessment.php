@@ -17,12 +17,14 @@ final readonly class Assessment implements JsonSerializable
      * Создаёт представление только после сверки измерений и метаданных.
      *
      * @param array<string,mixed> $document Проверенный полный документ для журнала.
+     * @param array<string,mixed>|null $network Подтверждённые сетевые признаки без исходных идентификаторов.
+     * @param array{block_required:bool,reasons:list<string>}|null $enforcement Обязательные причины ограничения.
      * @param list<int> $thresholds Нижние границы уровней.
      * @param 'low'|'medium'|'high'|'critical'|null $level Тип риска, определённый итоговым баллом. При отсутствии оценки возвращается null.
      * @param list<array<string,mixed>> $checks Подробные наблюдения.
      * @param array{source:'project'|'rule', match:'allow'|'deny'|'none', domain_allowed:bool, level_allowed:?bool}|null $domainPolicy Сопоставление с настройками владельца без раскрытия списка адресов.
      */
-    private function __construct(private array $document, public string $id, public ?int $score, public ?int $percent, public ?string $level, public ?string $bandName, public ?string $band, public string $status, public ?string $label, public ?string $labelName, public ?string $ruleName, public array $thresholds, public array $checks, public ?array $domainPolicy)
+    private function __construct(private array $document, public string $id, public ?int $score, public ?int $percent, public ?string $level, public ?string $bandName, public ?string $band, public string $status, public ?string $label, public ?string $labelName, public ?string $ruleName, public array $thresholds, public array $checks, public ?array $domainPolicy, public ?array $network, public ?array $enforcement)
     {
     }
 
@@ -134,7 +136,9 @@ final readonly class Assessment implements JsonSerializable
                 throw $invalid;
             }
         }
-        if (($body['reasons'] ?? null) !== $reasons) {
+        if (($body['reasons'] ?? null) !== $reasons
+            || (array_key_exists('network', $body) && (!isset($sent['network']) || !ReportContext::network($body['network'])))
+            || (array_key_exists('enforcement', $body) && !ReportContext::enforcement($body['enforcement'], $policy, $reasons))) {
             throw $invalid;
         }
         $parts = $body['risk'];
@@ -166,7 +170,7 @@ final readonly class Assessment implements JsonSerializable
             throw $invalid;
         }
 
-        return new self($body, $id, $score, $score, $level, $bandName, $band, $status, $body['label'] ?? null, $body['label_name'] ?? null, $body['rule_name'] ?? null, $thresholds, $checks, $policy);
+        return new self($body, $id, $score, $score, $level, $bandName, $band, $status, $body['label'] ?? null, $body['label_name'] ?? null, $body['rule_name'] ?? null, $thresholds, $checks, $policy, $body['network'] ?? null, $body['enforcement'] ?? null);
     }
 
     /**

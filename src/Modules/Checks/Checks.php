@@ -58,18 +58,18 @@ final readonly class Checks
      * Отправляет только предоставленные данные. Для повторов между процессами
      * вызывающий код передаёт ранее сохранённый ключ и неизменный запрос.
      *
-     * @param array<string,mixed> $input Документ с измерениями и настройками.
+     * @param array<string,mixed>|AssessmentInput $input Документ с измерениями и настройками.
      */
-    public function assess(#[SensitiveParameter] array $input, ?string $key = null, ?string $language = null): Assessment
+    public function assess(#[SensitiveParameter] array|AssessmentInput $input, ?string $key = null, ?string $language = null): Assessment
     {
-        return $this->submit(Operation::Assess, $input, $key, $language);
+        return $this->submit(Operation::Assess, $input instanceof AssessmentInput ? $input->toArray() : $input, $key, $language);
     }
 
     /**
      * Читает источник по одному пакету без сетевых вызовов. Для повтора
      * сохраните идентификатор импорта, порядок строк и размер пакета.
      *
-     * @param iterable<array<string,mixed>> $source Документы для assess.
+     * @param iterable<array<string,mixed>|AssessmentInput> $source Документы для assess.
      * @param string $importId Уникальный идентификатор неизменяемого набора.
      * @param int $size Максимум строк в пакете, от 1 до 32.
      *
@@ -88,6 +88,9 @@ final readonly class Checks
         $items = [];
 
         foreach ($source as $row) {
+            if ($row instanceof AssessmentInput) {
+                $row = $row->toArray();
+            }
             if (!is_array($row) || !Input::valid($row)) {
                 throw new ShieldException('invalid_payload', language: $this->settings->defaultLanguage);
             }
@@ -107,7 +110,7 @@ final readonly class Checks
      * Получает оплаченные строки в исходном порядке. После прерванной
      * обработки сохраняйте массив и ключ до подтверждения всех ответов.
      *
-     * @param list<array<string,mixed>> $items От 1 до 32 независимых проверок.
+     * @param list<array<string,mixed>|AssessmentInput> $items От 1 до 32 независимых проверок.
      * @param string $key Постоянный ключ одного пакета для отправки и получения.
      * @param string|null $language Язык пояснений этого запроса.
      *
@@ -140,7 +143,7 @@ final readonly class Checks
      * Отправляет пакет на фоновую обработку. Для получения итогов
      * вызовите batch с теми же данными и тем же ключом идемпотентности.
      *
-     * @param list<array<string,mixed>> $items От 1 до 32 независимых проверок.
+     * @param list<array<string,mixed>|AssessmentInput> $items От 1 до 32 независимых проверок.
      * @param string $key Постоянный ключ одного пакета для отправки и получения.
      * @param string|null $language Язык пояснений этого запроса.
      *
@@ -173,6 +176,9 @@ final readonly class Checks
         $rows = [];
 
         foreach ($items as $row) {
+            if ($row instanceof AssessmentInput) {
+                $row = $row->toArray();
+            }
             if (!is_array($row) || !Input::valid($row)) {
                 throw new ShieldException('invalid_payload', language: $lang);
             }
@@ -225,7 +231,7 @@ final readonly class Checks
      */
     private function metadata(array $context): array
     {
-        if (array_diff(array_keys($context), ['label', 'marks', 'risk_settings']) !== []) {
+        if (array_diff(array_keys($context), ['label', 'marks', 'risk_settings', 'subject_ref']) !== []) {
             throw new ShieldException('invalid_payload', language: $this->settings->defaultLanguage);
         }
 

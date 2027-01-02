@@ -7,7 +7,9 @@ namespace IEXExchanger\Shield\Tests;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
+use IEXExchanger\Shield\Modules\Checks\AssessmentInput;
 use IEXExchanger\Shield\Modules\Checks\Input;
+use IEXExchanger\Shield\Modules\Checks\SignalCatalog;
 use IEXExchanger\Shield\Shield;
 use IEXExchanger\Shield\ShieldException;
 use PHPUnit\Framework\TestCase;
@@ -19,6 +21,20 @@ use Psr\Http\Message\RequestInterface;
  */
 final class AnalysisTest extends TestCase
 {
+    /** Именованные параметры, пакет и одиночный вызов используют один формат. */
+    public function testStructuredRequest(): void
+    {
+        $item = new AssessmentInput(network: ['ip_ref' => str_repeat('a', 64)], behavior: ['automated' => false], label: 'checkout');
+        $chunk = $this->client(new MockHandler())->checks->batches([$item], 'run01')->current();
+        self::assertSame($item->toArray(), $chunk['items'][0]);
+        self::assertFalse($chunk['items'][0]['behavior']['automated']);
+        self::assertArrayNotHasKey('subject_ref', $chunk['items'][0]);
+        self::assertSame(100, SignalCatalog::DEFAULTS['domain_denied']['weight']);
+        self::assertStringNotContainsString(str_repeat('a', 64), print_r($item, true));
+        $this->expectException(ShieldException::class);
+        new AssessmentInput(network: ['ip' => '192.0.2.1', 'ip_ref' => str_repeat('a', 64)]);
+    }
+
     /** Загружает общий для двух SDK запрос и отчёт. */
     private function fixture(): array
     {
@@ -45,6 +61,26 @@ final class AnalysisTest extends TestCase
         self::assertSame(7, $report->percent);
         self::assertSame('R6', $report->bandName);
         self::assertTrue(Input::valid(['behavior' => ['automated' => false], 'risk_settings' => ['weights' => ['vpn' => 0]]]));
+    }
+
+    /** Проверяет строгий режим и независимость запрета от низкого балла. */
+    public function testMandatoryRule(): void
+    {
+        $fixture = $this->fixture();
+        $request = $fixture['request'] + ['network' => ['ip' => '192.0.2.1', 'session_ref' => str_repeat('a', 64)], 'subject_ref' => str_repeat('b', 64)];
+        $report = $fixture['report'] + ['enforcement' => ['block_required' => true, 'reasons' => ['WINDOW_CLOSED']],
+            'network' => ['status' => 'unknown', 'connection_type' => 'unknown', 'tor' => false, 'vpn' => null, 'hosting' => null, 'residential_proxy' => null, 'proxy' => null, 'reputation' => ['status' => 'unknown', 'abuse_score' => null]]];
+        $headers = ['X-Shield-Contract' => '1.0', 'Content-Type' => 'application/json'];
+        $ok = new Response(200, $headers, json_encode($report, JSON_THROW_ON_ERROR));
+        $report['enforcement']['block_required'] = false;
+        $bad = new Response(200, $headers, json_encode($report, JSON_THROW_ON_ERROR));
+        $client = $this->client(new MockHandler([$ok, $bad]));
+        $check = $client->checks->assess($request);
+        self::assertTrue($check->enforcement['block_required']);
+        self::assertFalse($check->network['tor']);
+        self::assertFalse(Input::valid(['subject_ref' => 'plain'] + $request));
+        $this->expectException(ShieldException::class);
+        $client->checks->assess($request);
     }
 
     /** Исключает отправку ключа на соседний сервис общего шлюза. */

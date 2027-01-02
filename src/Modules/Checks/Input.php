@@ -100,7 +100,7 @@ final class Input
             }
 
             foreach ($settings['weights'] as $id => $weight) {
-                if (!in_array($id, AnalysisFields::SIGNALS, true) || !Fields::inRange($weight, 0, 100)) {
+                if (!in_array($id, AnalysisFields::SIGNALS, true) || !Fields::inRange($weight, 0, $id === 'trusted_network_history' ? 0 : 100)) {
                     return false;
                 }
             }
@@ -126,7 +126,9 @@ final class Input
                 'marks' => is_array($value) && array_is_list($value) && count($value) > 0 && count($value) <= 12 && array_all($value, static fn (mixed $v): bool => is_string($v) && preg_match(self::TAG, $v) === 1) && count(array_unique($value)) === count($value),
                 'risk_settings' => self::settings($value),
                 'email' => is_array($value) && self::mail($value),
-                'network' => is_array($value) && count($value) === 1 && (Fields::validDigest($value['ip_ref'] ?? null) || (is_string($value['ip'] ?? null) && filter_var($value['ip'], FILTER_VALIDATE_IP) !== false)),
+                'subject_ref' => Fields::validDigest($value),
+                'network' => is_array($value) && count($value) === (array_key_exists('session_ref', $value) ? 2 : 1)
+                    && Fields::optional($value, ['session_ref'], Fields::validDigest(...)) && (Fields::validDigest($value['ip_ref'] ?? null) || (is_string($value['ip'] ?? null) && filter_var($value['ip'], FILTER_VALIDATE_IP) !== false)),
                 'behavior' => is_array($value) && $value !== [] && array_all($value, static fn (mixed $v, mixed $k): bool => match ($k) {
                     'automated' => is_bool($v),
                     'previous_attempts' => Fields::inRange($v, 0, 1000000),

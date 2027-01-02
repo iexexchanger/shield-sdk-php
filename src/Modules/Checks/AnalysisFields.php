@@ -26,6 +26,28 @@ final class AnalysisFields
         'ip_burst',
         'ip_distinct_mail',
         'mail_distinct_ip',
+        'domain_denied',
+        'domain_not_allowed',
+        'vpn_abuse_history',
+        'rapid_ip_rotation',
+        'rapid_asn_rotation',
+        'session_network_change',
+        'network_abuse_spike',
+        'ip_reputation',
+        'subnet_reputation',
+        'network_automation',
+        'trusted_network_history',
+        'network_residential',
+        'network_mobile',
+        'network_corporate',
+        'network_commercial_vpn',
+        'network_free_vpn',
+        'network_corporate_vpn',
+        'network_public_proxy',
+        'network_residential_proxy',
+        'network_datacenter',
+        'network_cloud',
+        'network_privacy_relay',
     ];
 
     public const array REPORT_FIELDS = [
@@ -55,6 +77,8 @@ final class AnalysisFields
         'domain_policy',
         'label_name',
         'rule_name',
+        'network',
+        'enforcement',
     ];
 
     public const array CHECK_FIELDS = [
