@@ -9,6 +9,8 @@ use IEXExchanger\Shield\Core\Validation\Fields;
 /** Проверяет форму запроса до передачи данных за пределы приложения. */
 final class Input
 {
+    private const array LEVEL_TYPES = ['low', 'medium', 'high', 'critical'];
+
     private const string TAG = '/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/D';
 
     /** Принимает от одной до шести различных возрастающих целых границ от 1 до 100.
@@ -55,9 +57,9 @@ final class Input
     }
 
     /**
-     * Не допускает пропуск нулевого уровня и совпадающие границы.
+     * Проверяет типы API и возрастающие границы. Пропустить можно только critical.
      *
-     * @phpstan-assert-if-true list<array{name:string,min:int}> $values
+     * @phpstan-assert-if-true list<array{name:'low'|'medium'|'high'|'critical',min:int}> $values
      */
     public static function levels(mixed $values): bool
     {
@@ -65,18 +67,16 @@ final class Input
             return false;
         }
         $last = -1;
-        $names = [];
 
         foreach ($values as $i => $item) {
-            if (!is_array($item) || count($item) !== 2 || !is_int($item['min'] ?? null) ||
+            if (!is_array($item) || count($item) !== 2 || ($item['name'] ?? null) !== self::LEVEL_TYPES[$i] || !is_int($item['min'] ?? null) ||
                 ($i === 0 && $item['min'] !== 0) || $item['min'] <= $last || $item['min'] > 100) {
                 return false;
             }
             $last = $item['min'];
-            $names[] = $item['name'] ?? null;
         }
 
-        return self::names($names, count($values));
+        return true;
     }
 
     /** Отклоняет неизвестные имена и значения за пределами шкалы, включая числовые строки. */

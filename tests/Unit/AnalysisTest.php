@@ -50,6 +50,10 @@ final class AnalysisTest extends TestCase
     public function testInvalidInput(): void
     {
         $request = $this->fixture()['request'];
+        $scale = [['name' => 'low', 'min' => 0], ['name' => 'medium', 'min' => 40], ['name' => 'high', 'min' => 70], ['name' => 'critical', 'min' => 95]];
+        self::assertTrue(Input::levels($scale));
+        $scale[1]['name'] = 'moderate';
+        self::assertFalse(Input::levels($scale));
         self::assertFalse(Input::valid([]));
         self::assertFalse(Input::valid(['label' => 'example']));
 
@@ -75,6 +79,7 @@ final class AnalysisTest extends TestCase
             ['risk_level' => 'high'],
             ['risk_band_name' => 'Custom'],
             ['levels' => []],
+            ['levels' => [['name' => 'low', 'min' => 0], ['name' => 'medium', 'min' => 30], ['name' => 'severe', 'min' => 70]]],
             ['risk_score' => 9, 'risk' => ['behavior' => 9] + $fixture['report']['risk']],
             ['assessment_status' => 'not_assessed', 'risk' => null, 'risk_band' => null, 'risk_score' => null],
             ['assessment_status' => 'partial'],

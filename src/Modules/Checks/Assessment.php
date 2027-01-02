@@ -18,6 +18,7 @@ final readonly class Assessment implements JsonSerializable
      *
      * @param array<string,mixed> $document Проверенный полный документ для журнала.
      * @param list<int> $thresholds Нижние границы уровней.
+     * @param 'low'|'medium'|'high'|'critical'|null $level Тип риска, определённый итоговым баллом. При отсутствии оценки возвращается null.
      * @param list<array<string,mixed>> $checks Подробные наблюдения.
      * @param array{source:'project'|'rule', match:'allow'|'deny'|'none', domain_allowed:bool, level_allowed:?bool}|null $domainPolicy Сопоставление с настройками владельца без раскрытия списка адресов.
      */
